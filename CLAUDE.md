@@ -235,6 +235,7 @@ Alle Skills liegen unter `.claude/skills/`:
 - **ui-ux-pro-max:** Zuständig für Layout, Komponenten und Designentscheidungen in `index.html`, CSS und Jarvis-Interface.
 - **replica-*** (11 Skills, MIT, von Jakeschincariol/replica-skill): Für Nachbau, Tests, Design-Tokens und Deploy eigener Projekte. Lizenz in `replica-LICENSE.txt`.
 - **stop-slop:** Entfernt KI-typische Schreibmuster aus Texten (MIT, Hardik Pandya).
+- **video-use:** Schneidet Videos per Gespräch: Transkript, Schnitt, Farbkorrektur, Untertitel (MIT, browser-use/video-use, Stand 43cfc56). Vor der ersten Nutzung `uv sync` im Skill-Ordner ausführen. Die Transkription braucht einen ElevenLabs-API-Key.
 
 Bei Design-Aufgaben gilt: ui-ux-pro-max entscheidet über Stil und Layout, die replica-design- und replica-brand-Skills verwalten die Design-Tokens. Beide nicht gegeneinander ausspielen.
 
