@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "audacity": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/xDarkzx/Audacity-MCP@2835f96c18934fe93b0b0673ba18fc88d884a12b",
+        "audacity-mcp"
+      ]
+    }
+  }
+}

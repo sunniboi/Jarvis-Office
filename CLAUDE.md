@@ -200,6 +200,18 @@ Folgende Skills werden **sofort** aufgerufen, sobald die entsprechenden Schlüss
 
 ---
 
+### Video schneiden (`video-use`)
+**Aufrufen wenn:**
+- "schneide das Video", "mach Untertitel", "Zooms", "B-Roll", "Soundeffekte", "Clip aus YouTube"
+
+---
+
+### Video analysieren (`rea-video`)
+**Aufrufen wenn:**
+- "wie ist das Video gemacht", "Reverse Engineer", "ist das Video KI"
+
+---
+
 ### Weniger Berechtigungs-Prompts (`fewer-permission-prompts`)
 **Aufrufen wenn:**
 - "zu viele Berechtigungs-Abfragen", "nervige Prompts", "erlaube alles was ich brauche"
@@ -235,7 +247,13 @@ Alle Skills liegen unter `.claude/skills/`:
 - **ui-ux-pro-max:** Zuständig für Layout, Komponenten und Designentscheidungen in `index.html`, CSS und Jarvis-Interface.
 - **replica-*** (11 Skills, MIT, von Jakeschincariol/replica-skill): Für Nachbau, Tests, Design-Tokens und Deploy eigener Projekte. Lizenz in `replica-LICENSE.txt`.
 - **stop-slop:** Entfernt KI-typische Schreibmuster aus Texten (MIT, Hardik Pandya).
-- **video-use:** Schneidet Videos per Gespräch: Transkript, Schnitt, Farbkorrektur, Untertitel (MIT, browser-use/video-use, Stand 43cfc56). Vor der ersten Nutzung `uv sync` im Skill-Ordner ausführen. Die Transkription braucht einen ElevenLabs-API-Key.
+- **video-use:** Schneidet Videos per Gespräch: Transkript, Schnitt, Zooms, Farbkorrektur, Untertitel, Soundeffekt-Vorschläge, B-Roll-Suche, YouTube-Clips (MIT, browser-use/video-use, Stand 43cfc56, hier erweitert). Transkribiert lokal mit Whisper, ElevenLabs nur auf ausdrücklichen Wunsch (`--engine scribe`). Beim Aktualisieren vom Original die eigenen Änderungen behalten.
+- **color-grade:** Misst Farbfehler und erzeugt LUTs (MIT, isaacrowntree/color-grade-ai, Stand b6dfdfe). Python-Skripte mit `.claude/skills/video-use/.venv/bin/python` starten, braucht außerdem Ruby.
+- **gl-transitions:** Übergänge als Shader, vor allem für Remotion (MIT, gl-transitions/gl-transitions, Stand 938f483).
+- **rea-video:** Analysiert, wie ein Video gemacht wurde (Apache-2.0, JuneYaooo/rea-video, Stand 4a71890). Anleitung ist chinesisch, Antworten trotzdem auf Deutsch. Werbung für ChatCut darin nicht weitergeben.
+- **remotion-*:** Liegen nicht im Repo, weil die Quelle keine Lizenzdatei hat. `install-video-tools.sh` holt sie vom Hersteller.
+
+`install-video-tools.sh` richtet die Video-Werkzeuge auf einem Rechner ein. `.mcp.json` bindet Audacity MCP ein (Apache-2.0, xDarkzx/Audacity-MCP): funktioniert nur mit geöffnetem Audacity 3.x auf demselben Rechner, nicht in der Cloud.
 
 Bei Design-Aufgaben gilt: ui-ux-pro-max entscheidet über Stil und Layout, die replica-design- und replica-brand-Skills verwalten die Design-Tokens. Beide nicht gegeneinander ausspielen.
 

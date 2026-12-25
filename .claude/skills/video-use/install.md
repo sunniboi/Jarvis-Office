@@ -5,6 +5,8 @@ description: Install video-use into the current agent (Claude Code, Codex, Herme
 
 # video-use install
 
+> **Jarvis-Office:** This copy differs from upstream. Run `install-video-tools.sh` in the repo root instead of the steps below. Transcription uses local Whisper, so skip step 5 unless the user wants `--engine scribe`.
+
 Use this file only for first-time install or reconnect. For daily editing, read `SKILL.md`. Always read `helpers/` — that's where the scripts live.
 
 ## What you're doing
