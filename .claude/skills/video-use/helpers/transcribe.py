@@ -1,16 +1,17 @@
-"""Transcribe a video with ElevenLabs Scribe.
+"""Transcribe a video with local Whisper (default) or ElevenLabs Scribe.
 
-Extracts mono 16kHz audio via ffmpeg, uploads to Scribe with verbatim +
-diarize + audio events + word-level timestamps, writes the full response
-to <edit_dir>/transcripts/<video_stem>.json.
+Extracts mono 16kHz audio via ffmpeg and writes word-level timestamps to
+<edit_dir>/transcripts/<video_stem>.json. Whisper runs on this machine and
+needs no key. Scribe (--engine scribe) uploads the audio, needs
+ELEVENLABS_API_KEY, and adds diarization and audio events.
 
-Cached: if the output file already exists, the upload is skipped.
+Cached: if the output file already exists, transcription is skipped.
 
 Usage:
     python helpers/transcribe.py <video_path>
     python helpers/transcribe.py <video_path> --edit-dir /custom/edit
     python helpers/transcribe.py <video_path> --language en
-    python helpers/transcribe.py <video_path> --num-speakers 2
+    python helpers/transcribe.py <video_path> --engine scribe --num-speakers 2
 """
 
 from __future__ import annotations
@@ -31,6 +32,10 @@ import requests
 
 
 SCRIBE_URL = "https://api.elevenlabs.io/v1/speech-to-text"
+
+
+ENGINES = ("whisper", "scribe")
+DEFAULT_ENGINE = "whisper"
 
 
 def load_api_key() -> str:
@@ -128,11 +133,13 @@ def transcript_path(edit_dir: Path, video: Path, audio_track: int = 0) -> Path:
 def transcribe_one(
     video: Path,
     edit_dir: Path,
-    api_key: str,
+    api_key: str | None = None,
     language: str | None = None,
     num_speakers: int | None = None,
     verbose: bool = True,
     audio_track: int = 0,
+    engine: str = DEFAULT_ENGINE,
+    model: str | None = None,
 ) -> Path:
     """Transcribe a single video. Returns path to transcript JSON.
 
@@ -144,7 +151,7 @@ def transcribe_one(
 
     if out_path.exists():
         if verbose:
-            print(f"cached: {out_path.name}")
+            print(f"cached: {out_path.name} (delete it to transcribe again)")
         return out_path
 
     if verbose:
@@ -166,16 +173,23 @@ def transcribe_one(
         if peak < -60.0:
             raise RuntimeError(
                 f"track {audio_track + 1} of {video.name} is silent "
-                f"(peak {peak:.1f} dBFS) - not uploading. "
+                f"(peak {peak:.1f} dBFS) - not transcribing. "
                 + (f"The file has {n_tracks} audio tracks; try --audio-track "
                    + " or ".join(str(i) for i in range(n_tracks) if i != audio_track) + "."
                    if n_tracks > 1 else "Check the source audio.")
             )
 
-        size_mb = audio.stat().st_size / (1024 * 1024)
-        if verbose:
-            print(f"  uploading {video.stem}.wav ({size_mb:.1f} MB)", flush=True)
-        payload = call_scribe(audio, api_key, language, num_speakers)
+        if engine == "scribe":
+            size_mb = audio.stat().st_size / (1024 * 1024)
+            if verbose:
+                print(f"  uploading {video.stem}.wav ({size_mb:.1f} MB)", flush=True)
+            payload = call_scribe(audio, api_key or load_api_key(), language, num_speakers)
+        else:
+            from whisper_local import call_whisper
+
+            if verbose:
+                print("  transcribing locally with Whisper", flush=True)
+            payload = call_whisper(audio, language, model)
 
     out_path.write_text(json.dumps(payload, indent=2))
     dt = time.time() - t0
@@ -189,8 +203,21 @@ def transcribe_one(
     return out_path
 
 
+def add_engine_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--engine", choices=ENGINES, default=DEFAULT_ENGINE,
+                    help="whisper: local, free, no key (default). scribe: ElevenLabs, paid, uploads the audio.")
+    ap.add_argument("--model", default=None,
+                    help="Whisper model, e.g. small, medium, large-v3-turbo.")
+
+
+def check_engine_args(args: argparse.Namespace) -> None:
+    if args.engine == "whisper" and args.num_speakers:
+        sys.exit("--num-speakers needs --engine scribe: Whisper cannot tell speakers apart")
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Transcribe a video with ElevenLabs Scribe")
+    ap = argparse.ArgumentParser(description="Transcribe a video with local Whisper or ElevenLabs Scribe")
+    add_engine_args(ap)
     ap.add_argument("video", type=Path, help="Path to video file")
     ap.add_argument(
         "--edit-dir",
@@ -219,13 +246,14 @@ def main() -> None:
              "stream selection, which picks the track with the most channels.",
     )
     args = ap.parse_args()
+    check_engine_args(args)
 
     video = args.video.resolve()
     if not video.exists():
         sys.exit(f"video not found: {video}")
 
     edit_dir = (args.edit_dir or (video.parent / "edit")).resolve()
-    api_key = load_api_key()
+    api_key = load_api_key() if args.engine == "scribe" else None
 
     transcribe_one(
         video=video,
@@ -234,6 +262,8 @@ def main() -> None:
         language=args.language,
         num_speakers=args.num_speakers,
         audio_track=args.audio_track,
+        engine=args.engine,
+        model=args.model,
     )
 
 

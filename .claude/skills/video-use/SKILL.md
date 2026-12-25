@@ -24,8 +24,8 @@ These are the things where deviation produces silent failures or broken output. 
 3. **30ms audio fades at every segment boundary** (`afade=t=in:st=0:d=0.03,afade=t=out:st={dur-0.03}:d=0.03`). Otherwise audible pops at every cut.
 4. **Overlays use `setpts=PTS-STARTPTS+T/TB`** to shift the overlay's frame 0 to its window start. Otherwise you see the middle of the animation during the overlay window.
 5. **Master SRT uses output-timeline offsets**: `output_time = word.start - segment_start + segment_offset`. Otherwise captions misalign after segment concat.
-6. **Never cut inside a word.** Snap every cut edge to a word boundary from the Scribe transcript.
-7. **Pad every cut edge.** Working window: 30–200ms. Scribe timestamps drift 50–100ms — padding absorbs the drift. Tighter for fast-paced, looser for cinematic.
+6. **Never cut inside a word.** Snap every cut edge to a word boundary from the transcript.
+7. **Pad every cut edge.** Working window: 30–200ms. Transcript timestamps drift 50–100ms, Whisper's sometimes more — padding absorbs the drift; check Whisper cuts with `timeline_view`. Tighter for fast-paced, looser for cinematic.
 8. **Word-level verbatim ASR only.** Never SRT/phrase mode (loses sub-second gap data). Never normalized fillers (loses editorial signal).
 9. **Cache transcripts per source.** Never re-transcribe unless the source file itself changed.
 10. **Parallel sub-agents for multiple animations.** Never sequential. Spawn N at once via the `Agent` tool; total wall time ≈ slowest one.
@@ -45,7 +45,7 @@ The skill lives in `video-use/`. User footage lives wherever they put it. All se
     ├── project.md               ← memory; appended every session
     ├── takes_packed.md          ← phrase-level transcripts, the LLM's primary reading view
     ├── edl.json                 ← cut decisions
-    ├── transcripts/<name>.json  ← cached raw Scribe JSON
+    ├── transcripts/<name>.json  ← cached word-level JSON (Whisper or Scribe, same shape)
     ├── animations/slot_<id>/    ← per-animation source + render + reasoning
     ├── clips_graded/            ← per-segment extracts with grade + fades
     ├── master.srt               ← output-timeline subtitles
@@ -59,7 +59,8 @@ The skill lives in `video-use/`. User footage lives wherever they put it. All se
 
 First-time install lives in `install.md` (clone, deps, ffmpeg, skill registration, API key). Don't re-run it every session; on cold start just verify:
 
-- `ELEVENLABS_API_KEY` resolves — either in the environment or in `.env` at the video-use repo root. If missing, ask the user to paste one and write it to `.env` (never to the user's `<videos_dir>`).
+- Transcription runs locally with Whisper by default and needs no key. The model downloads once (large-v3-turbo about 1.6 GB, `--model small` about 0.5 GB).
+- Only for `--engine scribe`: `ELEVENLABS_API_KEY` in the environment or in `.env` at the video-use root. Scribe costs credits and uploads the audio, so use it only when the user asks for it. Never ask for the key in chat.
 - `ffmpeg` + `ffprobe` on PATH.
 - Python deps installed (`uv sync` or `pip install -e .` inside the repo).
 - Node.js + npm available if the session needs HyperFrames or Remotion slots. HyperFrames currently requires Node.js 22+.
@@ -71,8 +72,9 @@ Helpers (`helpers/transcribe.py`, `helpers/render.py`, etc.) live alongside this
 
 ## Helpers
 
-- **`transcribe.py <video>`** — single-file Scribe call. `--num-speakers N` optional. Cached.
-- **`transcribe_batch.py <videos_dir>`** — 4-worker parallel transcription. Use for multi-take.
+- **`transcribe.py <video>`** — local Whisper by default, cached. `--language de` skips detection, `--model small` is faster. `--engine scribe` uses ElevenLabs instead and is the only one with speakers (`--num-speakers N`) and audio events.
+- **`transcribe_batch.py <videos_dir>`** — the same for a whole folder. Use for multi-take.
+- **`find_media.py broll|sfx "<english words>"`** — free b-roll (Wikimedia Commons) and sound effects (Openverse) with licence and author. No key.
 - **`pack_transcripts.py --edit-dir <dir>`** — `transcripts/*.json` → `takes_packed.md` (phrase-level, break on silence ≥ 0.5s).
 - **`timeline_view.py <video> <start> <end>`** — filmstrip + waveform PNG. On-demand visual drill-down. **Not a scan tool** — use it at decision points, not constantly.
 - **`render.py <edl.json> -o <out>`** — per-segment extract → concat → overlays (PTS-shifted) → subtitles LAST. `--preview` for 720p fast. `--build-subtitles` to generate master.srt inline.
@@ -279,6 +281,22 @@ Sound is where generated videos sound cheap. Worked rules from launch edits:
 - **Master once:** mix to PCM, then two-pass loudnorm (-14 LUFS, true peak ≤ -1 dBTP) on the final mix. Then measure per section (see Self-eval).
 - **Music taste is the user's call.** Generated music defaults to "hype"; offer two contrasting beds and let the user listen. Don't claim a mix sounds good — you can only measure it.
 
+## Zooms, sound effects, b-roll and online clips (Jarvis-Office additions)
+
+These are not in upstream video-use. Suggest them in the strategy, apply them only after the user agreed.
+
+**Zooms.** Add `zoom` to an EDL range: `{"from": 1.0, "to": 1.12, "x": 0.5, "y": 0.4}`. The move is eased over the whole range; `from` = `to` is a static punch-in. `x`/`y` is the target from the top left: find the face or the part being shown with `timeline_view` first. Good spots: the key statement, a detail the speaker points at, a jump cut between two takes of the same framing. Stay at 1.05–1.15 for talking heads, up to about 1.5 for details. Not on every cut.
+
+**Suggest sound effects.** Go through the EDL and list candidates as time, visible event, effect, why. Follow the rules in "Music and sound effects": few, tied to something visible. Search with `find_media.py sfx`, let the user pick, download into `<edit>/sfx/`, then add to the EDL: `"sfx": [{"file": "sfx/click.wav", "at": 3.2, "gain_db": -12, "attack": 0.05}]`. `at` is output time.
+
+**B-roll finder.** From the transcript, list statements that name something the picture does not show, with time, length (2–4 s) and what to show. Look in the user's own footage first, then `find_media.py broll`. If nothing fits, write a shot list the user can film with a phone. Cut the chosen clip to length without audio and add it as an `overlays` entry.
+
+**Licences.** Note title, author, licence and page of every external file in `project.md` and give the user the credit line for CC BY / CC BY-SA. Check the source page before publishing.
+
+**Clip from YouTube.** `uvx yt-dlp --download-sections "*1:20-1:45" -o "<edit>/downloads/%(title)s.%(ext)s" "<url>"`. Only the user's own videos or ones whose licence or owner allows it: ask if that is not clear. YouTube usually refuses cloud machines, then it has to run on the user's own computer. Do not work around that with their cookies.
+
+**Related skills.** `color-grade` builds a LUT from measurements: use it as `"grade": "lut3d=/abs/fix.cube"`. `gl-transitions` for shader transitions in Remotion. `rea-video` analyses how a reference video was made.
+
 ## Output spec
 
 Match the source unless the user asked for something specific. Common targets: `1920×1080@24` cinematic, `1920×1080@30` screen content, `1080×1920@30` vertical social, `3840×2160@24` 4K cinema, `1080×1080@30` square. `render.py` defaults the scale to 1080p from any source; pass `--filter` or edit the extract command for other targets. Worth asking the user which delivery format matters.
@@ -293,12 +311,14 @@ Match the source unless the user asked for something specific. Common targets: `
     {"source": "C0103", "start": 2.42, "end": 6.85,
      "beat": "HOOK", "quote": "...", "reason": "Cleanest delivery, stops before slip at 38.46."},
     {"source": "C0108", "start": 14.30, "end": 28.90,
-     "beat": "SOLUTION", "quote": "...", "reason": "Only take without the false start."}
+     "beat": "SOLUTION", "quote": "...", "reason": "Only take without the false start.",
+     "zoom": {"from": 1.0, "to": 1.12, "x": 0.5, "y": 0.4}}
   ],
   "grade": "warm_cinematic",
   "overlays": [
     {"file": "edit/animations/slot_1/render.mp4", "start_in_output": 0.0, "duration": 5.0}
   ],
+  "sfx": [{"file": "sfx/click.wav", "at": 3.2, "gain_db": -12}],
   "subtitles": "edit/master.srt",
   "total_duration_s": 87.4
 }
@@ -328,7 +348,7 @@ Things that consistently fail regardless of style:
 - **Hierarchical pre-computed codec formats** with USABILITY / tone tags / shot layers. Over-engineering. Derive from the transcript at decision time.
 - **Hand-tuned moment-scoring functions.** The LLM picks better than any heuristic you'll write.
 - **Whisper SRT / phrase-level output.** Loses sub-second gap data. Always word-level verbatim.
-- **Running Whisper locally on CPU.** Slow and it normalizes fillers. Use hosted Scribe.
+- **Trusting Whisper on fillers.** It drops or misspells some "äh"/"um". Before promising a filler-free cut, check pauses and odd short words with `timeline_view`.
 - **Burning subtitles into base before compositing overlays.** Overlays hide them. (Hard Rule 1.)
 - **Single-pass filtergraph when you have overlays.** Double re-encodes. Use per-segment extract → concat.
 - **Linear animation easing.** Looks robotic. Always cubic.

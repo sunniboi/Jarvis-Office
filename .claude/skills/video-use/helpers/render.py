@@ -245,6 +245,30 @@ def probe_source_fps(video: Path) -> str | None:
 # -------- Per-segment extraction (Rule 2 + Rule 3) --------------------------
 
 
+def zoom_filter(zoom: dict | None, duration: float, rate: str) -> str:
+    """Eased punch-in/out for one EDL range (Jarvis-Office addition).
+
+    zoom = {"from": 1.0, "to": 1.15, "x": 0.5, "y": 0.4}. x/y is the point the
+    zoom moves towards, 0-1 from the top left. from == to is a static punch-in.
+    `perspective` samples at sub-pixel positions, so slow zooms do not jitter,
+    and it keeps the frame size, which the lossless concat needs.
+    """
+    if not zoom:
+        return ""
+    z0, z1 = float(zoom.get("from", 1.0)), float(zoom.get("to", 1.15))
+    x, y = float(zoom.get("x", 0.5)), float(zoom.get("y", 0.5))
+    if min(z0, z1) < 1.0 or not (0 <= x <= 1 and 0 <= y <= 1):
+        raise ValueError(f"invalid zoom {zoom}: from/to must be >= 1, x/y within 0-1")
+    frames = max(1, round(duration * float(Fraction(rate))) - 1)
+    p = f"min(on/{frames},1)"
+    z = f"({z0}+({z1}-{z0})*{p}*{p}*(3-2*{p}))"
+    left, top = f"(W-W/{z})*{x}", f"(H-H/{z})*{y}"
+    right, bottom = f"{left}+W/{z}", f"{top}+H/{z}"
+    pts = [left, top, right, top, left, bottom, right, bottom]
+    opts = ":".join(f"{k}='{v}'" for k, v in zip(("x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3"), pts))
+    return f"fps={rate},perspective={opts}:interpolation=cubic:sense=source:eval=frame"
+
+
 def extract_segment(
     source: Path,
     seg_start: float,
@@ -254,6 +278,7 @@ def extract_segment(
     preview: bool = False,
     draft: bool = False,
     rate: str | None = None,
+    zoom: dict | None = None,
 ) -> None:
     """Extract a cut range as its own MP4 with grade + 30ms audio fades baked in.
 
@@ -279,7 +304,6 @@ def extract_segment(
     vf_parts.append(scale)
     if grade_filter:
         vf_parts.append(grade_filter)
-    vf = ",".join(vf_parts)
 
     # 30ms audio fades at both edges (Rule 3) — prevent pops
     fade_out_start = max(0.0, duration - 0.03)
@@ -297,6 +321,11 @@ def extract_segment(
     # frame rate). When called standalone with no rate, preserve this source's
     # own rate; fall back to 24 only if it can't be probed.
     out_rate = rate if rate is not None else (probe_source_fps(source) or "24")
+
+    zoom_vf = zoom_filter(zoom, duration, out_rate)
+    if zoom_vf:
+        vf_parts.append(zoom_vf)
+    vf = ",".join(vf_parts)
 
     cmd = [
         "ffmpeg", "-y",
@@ -373,7 +402,7 @@ def extract_all_segments(
         print(f"  [{i:02d}] {src_name}  {start:7.2f}-{end:7.2f}  ({duration:5.2f}s)  {note}")
         if is_auto:
             print(f"        grade: {seg_filter or '(none)'}")
-        extract_segment(src_path, start, duration, seg_filter, out_path, preview=preview, draft=draft, rate=out_rate)
+        extract_segment(src_path, start, duration, seg_filter, out_path, preview=preview, draft=draft, rate=out_rate, zoom=r.get("zoom"))
         seg_paths.append(out_path)
 
     return seg_paths
@@ -706,6 +735,41 @@ def build_final_composite(
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
+# -------- Sound effects (Jarvis-Office addition) -----------------------------
+
+
+def mix_sfx(video: Path, sfx: list[dict], edit_dir: Path) -> None:
+    """Mix EDL `sfx` entries into the video's audio, in place.
+
+    sfx = [{"file": "sfx/click.wav", "at": 3.2, "gain_db": -12, "attack": 0.05}]
+    `at` is the output time of the visible event. `attack` is how long the file
+    needs to reach its transient; the file starts that much earlier.
+    """
+    inputs, parts, labels = ["-i", str(video)], [], ["[0:a]"]
+    for i, fx in enumerate(sfx, start=1):
+        path = resolve_path(fx["file"], edit_dir)
+        if not path.exists():
+            sys.exit(f"sfx not found: {path}")
+        inputs += ["-i", str(path)]
+        start = float(fx["at"]) - float(fx.get("attack", 0.0))
+        trim = f"atrim=start={-start:.3f},asetpts=PTS-STARTPTS," if start < 0 else ""
+        parts.append(
+            f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,{trim}"
+            f"volume={float(fx.get('gain_db', -12))}dB,adelay={max(0, round(start * 1000))}:all=1[s{i}]"
+        )
+        labels.append(f"[s{i}]")
+    parts.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[outa]")
+    tmp = video.with_suffix(".sfx.mp4")
+    print(f"mixing {len(sfx)} sound effect(s)")
+    subprocess.run(
+        ["ffmpeg", "-y", *inputs, "-filter_complex", ";".join(parts),
+         "-map", "0:v", "-map", "[outa]", "-c:v", "copy",
+         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    tmp.replace(video)
+
+
 # -------- Main ---------------------------------------------------------------
 
 
@@ -782,13 +846,18 @@ def main() -> None:
 
     # 4. Composite (overlays + subtitles LAST) → intermediate (pre-loudnorm) path
     overlays = edl.get("overlays") or []
+    sfx = edl.get("sfx") or []
     if args.no_loudnorm:
         # Composite directly to final output
         build_final_composite(base_path, overlays, subs_path, out_path, edit_dir)
+        if sfx:
+            mix_sfx(out_path, sfx, edit_dir)
     else:
         # Composite to a temp file, then run loudnorm → final output
         tmp_composite = out_path.with_suffix(".prenorm.mp4")
         build_final_composite(base_path, overlays, subs_path, tmp_composite, edit_dir)
+        if sfx:
+            mix_sfx(tmp_composite, sfx, edit_dir)
         print("loudness normalization → social-ready (-14 LUFS / -1 dBTP / LRA 11)")
         apply_loudnorm_two_pass(tmp_composite, out_path, preview=args.draft)
         tmp_composite.unlink(missing_ok=True)
