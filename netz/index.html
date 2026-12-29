@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis Netz</title>
+<style nonce="%%NONCE%%">
+:root{color-scheme:dark;--bg:#0d0d1a;--elevated:#161628;--surface:#1c1c36;--surface-hi:#242448;--border:#2a2a52;--border-hi:#5a5a9a;--text:#e2e8f0;--muted:#a3b1c6;--accent:#7c3aed;--an:#4ade80;--fehler:#fca5a5}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Inter,'Segoe UI',system-ui,sans-serif}
+main,header{max-width:1000px;margin:auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header div{flex:1 1 200px}
+h1{font-size:24px;margin:0}h2{font-size:18px;margin:32px 0 8px}
+p{margin:0}.leise{color:var(--muted);font-size:14px}
+button,input,a.knopf{min-height:44px;border-radius:8px;border:1px solid var(--border-hi);font:inherit;padding:8px 16px}
+button,a.knopf{background:var(--surface-hi);color:var(--text);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button:hover,a.knopf:hover{border-color:var(--text)}
+button.haupt{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+input{background:var(--bg);color:var(--text);width:100%}
+:focus-visible{outline:3px solid #c4b5fd;outline-offset:2px}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+li,.kasten{background:var(--elevated);border:1px solid var(--border);border-radius:12px;padding:16px}
+li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.info{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.name{font-weight:600}
+.status{font-size:14px;min-width:64px;color:var(--muted)}
+.status::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--muted);margin-right:6px}
+.status.an{color:var(--an)}.status.an::before{background:var(--an);border-color:var(--an)}
+.knoepfe{display:flex;flex-wrap:wrap;gap:8px}
+#fritz-form{margin-bottom:12px}#fritz-form p{margin-bottom:12px}
+form .felder{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
+label{font-size:14px;color:var(--muted)}
+#meldung{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--border-hi);padding:12px 16px;text-align:center}
+#meldung.fehler{color:var(--fehler)}
+dialog{background:var(--elevated);color:var(--text);border:1px solid var(--border-hi);border-radius:12px;width:min(560px,calc(100vw - 32px));padding:24px}
+dialog h2{margin-top:0}dialog::backdrop{background:#000a}
+</style>
+</head>
+<body>
+<div id="meldung" role="status" hidden></div>
+<header>
+  <div><h1>Jarvis Netz</h1><p class="leise" id="netz">Noch nicht gescannt</p></div>
+  <button class="haupt" id="scan">Netz scannen</button>
+  <button id="neu">Rechner eintragen</button>
+  <button id="beenden">Beenden</button>
+</header>
+<main>
+  <h2>Meine Rechner</h2>
+  <ul id="meine"></ul>
+  <h2>Weitere Geräte im Netz</h2>
+  <ul id="andere"></ul>
+  <h2>Fritzbox</h2>
+  <div class="kasten">
+    <p id="fritz-stand"></p>
+    <form id="fritz-form">
+      <div class="felder">
+        <label>Adresse<input name="host" required placeholder="192.168.178.1"></label>
+        <label>Benutzer<input name="user" autocomplete="username"></label>
+        <label>Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
+      </div>
+      <p class="leise">Das Passwort wird nicht gespeichert. Es gilt, bis Sie Jarvis Netz beenden.</p>
+      <button class="haupt">Anmelden</button>
+    </form>
+    <div class="knoepfe">
+      <a class="knopf" id="fritz-link" target="_blank" rel="noreferrer noopener">Fritzbox-Oberfläche öffnen</a>
+      <button id="fritz-ab">Abmelden</button>
+    </div>
+  </div>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-titel">
+  <form id="form">
+    <h2 id="dialog-titel">Rechner speichern</h2>
+    <div class="felder">
+      <label>Name<input name="name" required maxlength="60"></label>
+      <label>IP-Adresse<input name="ip" required placeholder="192.168.178.20"></label>
+      <label>MAC-Adresse<input name="mac" required placeholder="3C:52:82:AA:BB:CC"></label>
+      <label>Benutzer für SSH<input name="user" autocapitalize="off" spellcheck="false"></label>
+      <label>SSH-Port<input name="port" type="number" min="1" max="65535" value="22"></label>
+    </div>
+    <p id="form-fehler" role="alert"></p>
+    <div class="knoepfe"><button class="haupt">Speichern</button><button type="button" id="abbrechen">Abbrechen</button></div>
+  </form>
+</dialog>
+<script nonce="%%NONCE%%">
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem('token') || '';
+const weckt = new Set();
+let stand;
+
+async function api(name, daten) {
+  let r;
+  try {
+    r = await fetch('/api/' + name, {method: daten ? 'POST' : 'GET',
+      headers: {'X-Token': token, 'Content-Type': 'application/json'},
+      body: daten && JSON.stringify(daten)});
+  } catch { throw Error('Jarvis Netz läuft nicht mehr. Bitte neu starten.'); }
+  const j = await r.json();
+  if (!r.ok) throw Error(j.fehler);
+  return j;
+}
+function melde(text, fehler) {
+  $('meldung').textContent = text;
+  $('meldung').className = fehler ? 'fehler' : '';
+  $('meldung').hidden = !text;
+}
+async function tu(knopf, laeuft, arbeit) {
+  const alt = knopf.textContent;
+  knopf.disabled = true;
+  if (laeuft) knopf.textContent = laeuft;
+  try { const j = await arbeit(); if (j?.meldung) melde(j.meldung); }
+  catch (e) { melde(e.message, true); }
+  finally { knopf.disabled = false; knopf.textContent = alt; }
+}
+function el(tag, klasse, text) {
+  const e = document.createElement(tag);
+  e.className = klasse || ''; e.textContent = text || '';
+  return e;
+}
+function knopf(text, name, klick) {
+  const b = el('button', '', text);
+  b.setAttribute('aria-label', `${text}: ${name}`);
+  b.onclick = () => klick(b);
+  return b;
+}
+const nameVon = g => g.name || g.hostname || g.ip || g.mac;
+
+function zeile(g) {
+  const li = el('li'), info = el('div', 'info'), k = el('div', 'knoepfe'), name = nameVon(g);
+  li.append(el('span', 'status' + (g.online ? ' an' : ''), g.online ? 'an' : weckt.has(g.mac) ? 'startet' : 'aus'));
+  info.append(el('p', 'name', name + (g.eigener ? ' (dieser Rechner)' : g.router ? ' (Router)' : '')));
+  info.append(el('p', 'leise', [g.ip, g.mac, g.typ, g.ssh_offen ? 'SSH erreichbar' : ''].filter(Boolean).join(' · ')));
+  if (!g.online && g.mac && !g.eigener) {
+    const b = knopf('Starten', name, b => tu(b, '', () => wecken(g)));
+    b.disabled = weckt.has(g.mac);
+    b.classList.add('haupt'); k.append(b);
+  }
+  if (g.gespeichert) {
+    if (g.user && !g.eigener) {
+      const ziel = `${g.user}@${g.ip}`;
+      if (stand.terminal) {
+        k.append(knopf('SSH öffnen', name, b => tu(b, '', () => api('ssh', {mac: g.mac, aktion: 'verbinden'}))),
+                 knopf('Schlüssel einrichten', name, b => tu(b, '', () => api('ssh', {mac: g.mac, aktion: 'schluessel'}))));
+      }
+      k.append(knopf('Befehl kopieren', name, b => tu(b, '', async () => {
+        const befehl = `ssh -o HostKeyAlias=jarvis-${g.mac.replaceAll(':', '').toLowerCase()} -p ${g.port} ${ziel}`;
+        await navigator.clipboard.writeText(befehl);
+        return {meldung: 'Kopiert: ' + befehl};
+      })));
+    }
+    k.append(knopf('Bearbeiten', name, () => dialog(g)),
+             knopf('Entfernen', name, b => confirm(`${name} aus der Liste entfernen?`) &&
+               tu(b, '', async () => { const j = await api('entfernen', {mac: g.mac}); await lade(); return j; })));
+  } else if (g.mac) k.append(knopf('Speichern', name, () => dialog(g)));
+  li.append(info, k);
+  return li;
+}
+function liste(id, geraete, leer) {
+  $(id).replaceChildren(...(geraete.length ? geraete.map(zeile) : [el('li', 'leise', leer)]));
+}
+async function lade() {
+  stand = await api('stand');
+  liste('meine', stand.geraete.filter(g => g.gespeichert), 'Noch kein Rechner gespeichert. Erst scannen, dann bei Ihrem Rechner auf „Speichern“ klicken.');
+  liste('andere', stand.geraete.filter(g => !g.gespeichert), 'Keine weiteren Geräte. Ein Scan zeigt, was gerade an ist.');
+  $('netz').textContent = stand.netz ? 'Netz ' + stand.netz : 'Noch nicht gescannt';
+  const f = stand.fritz, form = $('fritz-form');
+  $('fritz-stand').textContent = f.angemeldet ? 'Angemeldet: ' + f.modell : 'Nicht angemeldet. Mit Anmeldung erscheinen auch ausgeschaltete Geräte.';
+  form.hidden = f.angemeldet; $('fritz-ab').hidden = !f.angemeldet;
+  form.host.value ||= f.host; form.user.value ||= f.user;
+  $('fritz-link').href = 'http://' + (f.host || 'fritz.box') + '/';
+}
+async function wecken(g) {
+  const j = await api('wecken', {mac: g.mac});
+  weckt.add(g.mac); await lade();
+  if (g.ip) warte(g); else weckt.delete(g.mac);
+  return j;
+}
+async function warte(g) {
+  const ende = Date.now() + 120000;
+  let an = false;
+  try {
+    while (!an && Date.now() < ende) {
+      await new Promise(r => setTimeout(r, 4000));
+      an = (await api('pruefen', {ip: g.ip, port: g.port})).online;
+    }
+    melde(an ? `${nameVon(g)} ist an.` : `${nameVon(g)} hat sich nach 2 Minuten nicht gemeldet. Ist Wake-on-LAN im BIOS eingeschaltet und das Netzwerkkabel dran?`, !an);
+  } catch (e) { melde(e.message, true); }
+  weckt.delete(g.mac); lade().catch(e => melde(e.message, true));
+}
+function dialog(g) {
+  const f = $('form'); f.reset(); $('form-fehler').textContent = '';
+  f.elements.name.value = g ? nameVon(g) : '';
+  for (const n of ['ip', 'mac', 'user', 'port']) if (g?.[n]) f.elements[n].value = g[n];
+  f.elements.mac.readOnly = !!g;
+  $('dialog').showModal();
+}
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const j = await api('speichern', Object.fromEntries(new FormData(e.target)));
+    $('dialog').close(); melde(j.meldung); await lade();
+  } catch (x) { $('form-fehler').textContent = x.message; }
+};
+$('abbrechen').onclick = () => $('dialog').close();
+$('neu').onclick = () => dialog();
+$('scan').onclick = e => tu(e.target, 'Scan läuft …', async () => { const j = await api('scan', {}); await lade(); return j; });
+$('fritz-form').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  tu(f.querySelector('button'), 'Anmeldung läuft …', async () => {
+    const j = await api('fritz', Object.fromEntries(new FormData(f)));
+    f.passwort.value = ''; await lade(); return j;
+  });
+};
+$('fritz-ab').onclick = e => tu(e.target, '', async () => { const j = await api('fritz-abmelden', {}); await lade(); return j; });
+$('beenden').onclick = e => tu(e.target, '', () => api('beenden', {}));
+async function start() {
+  const k = location.hash.startsWith('#k=') && location.hash.slice(3);
+  if (k) {
+    history.replaceState(null, '', '/');
+    token = (await api('einloesen', {schluessel: k})).token;
+    sessionStorage.setItem('token', token);
+  }
+  if (!token) throw Error('Gesperrt. Bitte Jarvis Netz über das Anwendungsmenü öffnen.');
+  await lade();
+}
+start().catch(e => melde(e.message, true));
+</script>
+</body>
+</html>
