@@ -20,6 +20,7 @@ WR = 0.30                                   # Radradius
 CRANK_T = 32                                # Bilder je Kurbelumdrehung
 GEAR = 2.25
 VEL = 2 * math.pi * WR * GEAR / CRANK_T     # Meter je Bild
+GRAS_X = [(-9, 75)]                         # Bereiche mit ausmodelliertem Gras
 A = np.array
 
 # ------------------------------------------------------------------ Helfer
@@ -678,7 +679,7 @@ def world(M):
                 v, f = sphere(c + [0, 0, .003], (.006, .006, .004), 6, 8); V += list(v); F += [[i + off for i in q] for q in f]; C += [A([.9, .6, .05])] * len(v); off += len(v)
         o = mesh(f'Gras{k}', V, F, M['grass'], col=A(C)); o.location.z = -300; cl.append(o.data)
     gc = bpy.data.collections.new('Gras'); bpy.context.scene.collection.children.link(gc)
-    n = 9000; xs = rng.uniform(-9, 75, n); ys = -1.50 - rng.random(n) ** 1.7 * 6.0
+    n = 9000; xs = np.concatenate([rng.uniform(a, b, n // len(GRAS_X) + 1) for a, b in GRAS_X])[:n]; ys = -1.50 - rng.random(n) ** 1.7 * 6.0
     for x, y in zip(xs, ys): o = bpy.data.objects.new('g', cl[rng.choice(5, p=[.3, .3, .26, .09, .05])]); gc.objects.link(o); o.location = (x, y, -.01); o.rotation_euler.z = rng.uniform(0, 6.28); s = rng.uniform(.7, 1.25); o.scale = (s, s, s * rng.uniform(.8, 1.2))
     # Huegelkette, Segelboote, Moewen
     for nme, y, hgt, seed, x0, x1 in (('hill2', 2600, 260, 3., -600, 3800), ('hill1', 1900, 130, 8., 1100, 4200)):
