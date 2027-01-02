@@ -123,8 +123,8 @@ def moewe_lage(f, x, bm):
     if f < 685:
         p = K(f, (577, (1.45, .10, 2.55)), (612, (1.05, .10, 2.95)), (DROP, (.98, .10, 3.02)), (650, (1.5, .5, 3.35)), (684, (2.3, 1.1, 3.7))); return A(p) + [x, 0, 0], K(f, (577, 0), (606, 0), (DROP, -.5), (684, .6)), K(f, (577, -.15), (606, -.2), (DROP, -.9), (684, -.3)), K(f, (DROP, 0), (684, .3)), 1.15, 0
     if f < 817: return A([x + 6, 5, 5]), 0, 0, 0, .6, 0
-    gl = K(f, (817, (-1.2, 1.9, 2.3)), (850, (-.1, 1.0, 1.75)), (872, (.545, .05, 1.10)), (880, (.545, .0, .99)))
-    return A(gl) + [x, 0, 0], K(f, (817, -.35), (850, -.5), (872, 0)), K(f, (817, -.1), (860, -.45), (880, -.08)), K(f, (817, .1), (872, 0)), K(f, (817, .5), (860, 1.), (876, .3), (884, 0)), K(f, (874, 0), (888, 1))
+    gl = K(f, (817, (-1.2, 1.9, 2.3)), (856, (.35, 1.35, 1.75)), (900, (1.0, 1.25, 1.85)), (960, (1.5, 1.35, 1.95)))
+    return A(gl) + [x, 0, 0], K(f, (817, -.35), (880, 0)), K(f, (817, -.1), (860, -.2), (890, -.1)), K(f, (817, .1), (872, 0)) + .06 * math.sin(f * .07), K(f, (817, .5), (860, .95)), 0
 
 # ------------------------------------------------------------------ Kulisse: freie Texturen, Himmel, Rampe
 def texturen(M, ordner):
@@ -206,16 +206,16 @@ def animiere(root, bk, pl, mw, env, M):
         for s, gi, go in mw['fl']:
             fa_ = float(falt); gi.rotation_euler = (s * (.62 * fl + .16 * (1 - fa_) - .35 * fa_), .10 * math.cos(ta) * float(kraft), s * 1.25 * fa_); go.rotation_euler = (s * (.50 * float(kraft) * math.sin(ta - 1.05) - .14 * (1 - fa_) - .25 * fa_), 0, s * .22 * fa_)
             gi.keyframe_insert('rotation_euler', frame=f); go.keyframe_insert('rotation_euler', frame=f)
-        b = float(K(f, (862, .02), (874, 1))) if f > 817 else .02; mw['beine'].scale = (b,) * 3; mw['beine'].keyframe_insert('scale', frame=f)
+        b = .02; mw['beine'].scale = (b,) * 3; mw['beine'].keyframe_insert('scale', frame=f)
         # Beutefisch: Korb -> Moewenschnabel -> Wurf -> Pelikanschnabel -> Schluck
-        kiefer = mr @ fk(q['R'], q['bz']); im_maul = lambda k: kiefer @ Matrix.LocRotScale(Vector((.30 - .17 * k, 0, 1.452 - .01 * k)), Euler((0, .22 - .25 * k, 0)), Vector((1.10,) * 3)) 
+        kiefer = mr @ fk(q['R'], q['bz']); im_maul = lambda k: kiefer @ Matrix.LocRotScale(Vector((.325 - .05 * k, 0, 1.420 - .01 * k)), Euler((0, -.10, 0)), Vector((.82,) * 3)) 
         im_moewe = gm @ Matrix.LocRotScale(Vector((.292, 0, .020)), Euler((1.45, .15 + .10 * math.sin(t * .8), 1.50)), Vector((1.15,) * 3)); sk = 1.
         if f < GRAB: bm = mr @ lokal
         elif f < GRAB + 4: bm = (mr @ lokal).lerp(im_moewe, (f - GRAB + 1) / 5)
         elif f <= DROP: bm = im_moewe; wurf = im_moewe.copy(); wurf.translation.x -= x
         elif f < CATCH:
-            u = (f - DROP) / (CATCH - DROP); ziel = im_maul(0); st = Matrix.Translation((x, 0, 0)) @ wurf; l = st.translation.lerp(ziel.translation, u) + Vector((0, 0, .55 * u * (1 - u) * 2)); qa = st.to_quaternion().slerp(ziel.to_quaternion(), u); bm = Matrix.LocRotScale(l, Euler((0, 2 * math.pi * 1. * (u - 1) , 0)).to_quaternion() @ qa, Vector((1.43 - .33 * u,) * 3))
-        else: k = float(smooth(f, GULP - 8, GULP + 3)); bm = im_maul(k); sk = 1 - float(smooth(f, GULP, GULP + 4)) * .98
+            u = (f - DROP) / (CATCH - DROP); ziel = im_maul(0); st = Matrix.Translation((x, 0, 0)) @ wurf; l = st.translation.lerp(ziel.translation, u) + Vector((0, 0, .55 * u * (1 - u) * 2)); qa = st.to_quaternion().slerp(ziel.to_quaternion(), u); bm = Matrix.LocRotScale(l, Euler((0, 2 * math.pi * 1. * (u - 1) , 0)).to_quaternion() @ qa, Vector((1.43 - .61 * u,) * 3))
+        else: k = float(smooth(f, GULP - 8, GULP + 3)); bm = im_maul(k); sk = 1 - float(smooth(f, GULP - 7, GULP - 1)) * .98
         s = setzm(beute, bm, f, 'beute'); beute.scale = s * sk; beute.keyframe_insert('scale', frame=f)
         # Steinchen bei der Landung, lose Federn beim Absprung und bei der Landung
         for i, (art, o, r, u) in enumerate(bits):
@@ -245,7 +245,7 @@ def kameras(z):
         if i == 7: return A([x, 0, h * .45]) + L((1.5, -4.3, .60), (.25, -3.7, 1.05), k), A([x + .42, 0, h * .80 + 1.30]), L(28, 32, k), 5., A([x + .2, 0, h + 1.2])
         if i == 8: j = .05 * math.exp(-((z[f]['q']['t'] - 594) / 4) ** 2); return r + L((2.9, -2.6, .42), (2.3, -2.9, .70), k) + [0, 0, j * math.sin(f * 2.5)], r + [.05, 0, .82 + h * 1.05], 34, 4., r + [.1, 0, 1]
         if i == 9: return r + L((1.30, -1.70, 1.50), (1.0, -1.55, 1.50), k), (kopf(f) * .35 + (r + [.16, 0, 1.49]) * .65) + [.05, 0, -.05], L(58, 68, k), 8., kopf(f)
-        y = L((X11 - 2.2, -.9, .75), (X11 + 11., -.55, 1.8), k); return y, r + L((.1, 0, .88), (1.5, .35, .95), k), L(34, 40, k), 5., r + [0, 0, .9]
+        y = L((X11 - 2.7, -.95, .85), (X11 + 11., -.55, 1.8), k); return y, r + L((.1, .1, 1.0), (1.5, .35, .95), k), L(34, 40, k), 5., r + [0, 0, .9]
     for i, (f0, f1) in enumerate(SHOTS):
         cd = bpy.data.cameras.new(f'Kamera{i + 1}'); co = link(bpy.data.objects.new(f'Kamera{i + 1}', cd)); co.rotation_mode = 'QUATERNION'; cd.dof.use_dof = True; cd.clip_end = 6000; cd.clip_start = .02; vor = None
         for f in range(f0 - 1, f1 + 2):
