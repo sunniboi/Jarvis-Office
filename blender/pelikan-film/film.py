@@ -243,9 +243,9 @@ def kameras(z):
         if i == 5: return r + L((2.2, -5.0, 1.15), (.9, -4.7, 1.25), k), r + [.72, 0, 1.18], 34, 4., r + [.4, 0, 1.2]
         if i == 6: return A([XRE + 4.1, -1.25, .30]), r + [0, .0, 1.0 + h * .9], L(42, 26, k), 5., r + [0, 0, 1 + h]
         if i == 7: return A([x, 0, h * .45]) + L((1.5, -4.3, .60), (.25, -3.7, 1.05), k), A([x + .42, 0, h * .80 + 1.30]), L(28, 32, k), 5., A([x + .2, 0, h + 1.2])
-        if i == 8: j = .05 * math.exp(-((z[f]['q']['t'] - 594) / 4) ** 2); return r + L((2.9, -2.6, .42), (2.3, -2.9, .70), k) + [0, 0, j * math.sin(f * 2.5)], r + [.05, 0, .82 + h * .7], 38, 4., r + [.1, 0, 1]
+        if i == 8: j = .05 * math.exp(-((z[f]['q']['t'] - 594) / 4) ** 2); return r + L((2.9, -2.6, .42), (2.3, -2.9, .70), k) + [0, 0, j * math.sin(f * 2.5)], r + [.05, 0, .82 + h * 1.05], 34, 4., r + [.1, 0, 1]
         if i == 9: return r + L((1.30, -1.70, 1.50), (1.0, -1.55, 1.50), k), (kopf(f) * .35 + (r + [.16, 0, 1.49]) * .65) + [.05, 0, -.05], L(58, 68, k), 8., kopf(f)
-        y = L((X11 - 2.2, -.9, .75), (X11 + 6.5, -.55, 1.9), k); return y, r + L((.1, 0, .95), (1.5, .35, 1.15), k), L(34, 40, k), 5., r + [0, 0, .9]
+        y = L((X11 - 2.2, -.9, .75), (X11 + 11., -.55, 1.8), k); return y, r + L((.1, 0, .88), (1.5, .35, .95), k), L(34, 40, k), 5., r + [0, 0, .9]
     for i, (f0, f1) in enumerate(SHOTS):
         cd = bpy.data.cameras.new(f'Kamera{i + 1}'); co = link(bpy.data.objects.new(f'Kamera{i + 1}', cd)); co.rotation_mode = 'QUATERNION'; cd.dof.use_dof = True; cd.clip_end = 6000; cd.clip_start = .02; vor = None
         for f in range(f0 - 1, f1 + 2):
@@ -270,7 +270,7 @@ def main():
         if o.data and any(m and m.name.startswith('hill') for m in getattr(o.data, 'materials', [])) and not o.name.startswith(('Palme', 'Wedel')): o.hide_render = True   # Ferne kommt aus dem Himmelsfoto
     st = sonne('SonneTag', P.SUN, 5.0, (1., .88, .72), .012); sa = sonne('SonneAbend', (.95, .30, .13), 3.6, (1., .50, .22), .02)
     print('Szene fertig', flush=True); gras = bpy.data.collections['Gras']
-    def licht(i): ev = i in ABEND; sc.world = ab if ev else tag; st.hide_render = ev; sa.hide_render = not ev; sc.view_settings.exposure = .85 if ev else 1.05; gras.hide_render = i not in GRAS
+    def licht(i): ev = i in ABEND; sc.world = ab if ev else tag; st.hide_render = ev; sa.hide_render = not ev; sc.view_settings.exposure = 1.05 if ev else 1.2; gras.hide_render = i not in GRAS
     if a.blend: licht(0); sc.camera = cams[0]; bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend), compress=True)
     os.makedirs(a.out, exist_ok=True)
     for s in filter(None, a.frames.split(',')):
@@ -278,6 +278,6 @@ def main():
         for f in range(int(v[0]), int(v[-1]) + 1, sch):
             fn = os.path.join(os.path.abspath(a.out), f'{f:04d}.png')
             if os.path.exists(fn): continue
-            i = [n for n, (p, q) in enumerate(SHOTS) if p <= f <= q][0]; licht(i); sc.frame_set(f); sc.camera = cams[i]; t0 = time.time(); r.filepath = fn[:-4] + '_tmp.png'; bpy.ops.render.render(write_still=True); os.replace(fn[:-4] + '_tmp.png', fn); print('Bild', f, round(time.time() - t0, 1), 's', flush=True)
+            i = [n for n, (p, q) in enumerate(SHOTS) if p <= f <= q][0]; licht(i); r.use_motion_blur = f not in (576, 577, 684, 685); sc.frame_set(f); sc.camera = cams[i]; t0 = time.time(); r.filepath = fn[:-4] + '_tmp.png'; bpy.ops.render.render(write_still=True); os.replace(fn[:-4] + '_tmp.png', fn); print('Bild', f, round(time.time() - t0, 1), 's', flush=True)
 TAG_DREH, ABEND_DREH = 0., -1.222      # Drehung, damit die Sonne im Himmelsbild zur Lampe passt
 if __name__ == '__main__': main()

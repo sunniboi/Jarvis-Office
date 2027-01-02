@@ -1,6 +1,6 @@
 """Mischt Musik (Kevin MacLeod, CC BY 4.0), freie Geraeusche (Freesound, CC0) und selbst erzeugte Toene auf die Bildmarken.
   python ton_film.py MATERIALORDNER ausgabe.wav"""
-import glob, os, subprocess, sys, wave
+import os, subprocess, sys, wave
 import numpy as np
 from scipy.signal import butter, sosfilt
 SR, D, FPS = 48000, 43.0, 24
@@ -31,8 +31,7 @@ for s in np.arange(0, AB, .040):
 def glocke(): q = np.arange(int(1.6 * SR)) / SR; return sum(a * np.sin(2 * np.pi * f * q) * np.exp(-q * d) for f, a, d in ((2100, 1, 3.5), (2112, .7, 3.2), (4630, .5, 6), (7350, .25, 10)))
 for s in (1.5, 1.66, b(895), b(895) + .16): put(glocke(), s, .05, .1)
 def schrei(f0, L_): q = np.arange(int(L_ * SR)) / SR; f = f0 * (1 + .35 * np.sin(np.pi * np.clip(q / L_ * 1.3, 0, 1))) * (1 + .02 * np.sin(2 * np.pi * 28 * q)); p = 2 * np.pi * np.cumsum(f) / SR; return sum(np.sin(p * h) / h for h in (1, 2, 3, 4)) * np.sin(np.pi * q / L_) ** .6
-echt = sorted(glob.glob(os.path.join(O, 'ton_moewe_*.mp3')))
-for i, (f, h, L_, g, p) in enumerate(((172, 1050, .5, .05, -.4), (200, 1150, .42, .06, -.2), (222, 1100, .5, .07, 0), (262, 1200, .35, .07, .2), (270, 1250, .35, .07, .3), (278, 1300, .4, .06, .4), (425, 1150, .4, .06, .4), (455, 1250, .3, .05, .4), (480, 1250, .3, .05, .4), (510, 1200, .45, .05, .4), (DROP := 622, 820, .9, .07, .3), (825, 1050, .5, .03, -.4), (892, 900, .35, .03, 0))): put(schrei(h, L_), b(f), g, p)
+for i, (f, h, L_, g, p) in enumerate(((172, 1050, .5, .05, -.4), (200, 1150, .42, .06, -.2), (222, 1100, .5, .07, 0), (262, 1200, .35, .07, .2), (270, 1250, .35, .07, .3), (278, 1300, .4, .06, .4), (425, 1150, .4, .06, .4), (455, 1250, .3, .05, .4), (480, 1250, .3, .05, .4), (510, 1200, .45, .05, .4), (622, 820, .9, .07, .3), (825, 1050, .5, .03, -.4), (892, 900, .35, .03, 0))): put(schrei(h, L_), b(f), g, p)
 def kraechz(d, f0, f1): q = np.arange(int(d * SR)) / SR; saw = 2 * ((np.cumsum(f0 + (f1 - f0) * q / d) / SR) % 1) - 1; return bp(saw * (.55 + .45 * np.sign(np.sin(2 * np.pi * 34 * q))) + .3 * r.normal(size=len(q)), 250, 1700) * np.sin(np.pi * q / d) ** .5
 for f, d, a, z, g in ((258, .9, 230, 150, .35), (324, .95, 170, 210, .5), (790, .5, 130, 100, .18)): put(kraechz(d, a, z), b(f), g)
 def dumpf(f0, d): q = np.arange(int(d * SR)) / SR; return np.sin(2 * np.pi * np.cumsum(f0 * np.exp(-q * 9) + 38) / SR) * np.exp(-q * 7) + .25 * bp(r.normal(size=len(q)), 200, 2500) * np.exp(-q * 22)
